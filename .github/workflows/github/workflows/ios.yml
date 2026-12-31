@@ -1,0 +1,111 @@
+name: iOS app
+on: [workflow_dispatch]
+jobs:
+  ipa:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build StarsDefence.ipa
+        run: |
+          mkdir web && for z in *.zip; do unzip -o -q "$z" -d web; done
+          APP=Payload/StarsDefence.app
+          mkdir -p $APP
+          cp web/index.html $APP/
+          cp web/icon-180.png "$APP/AppIcon60x60@3x.png"
+          cat > App.swift <<'END'
+          import UIKit
+          import WebKit
+
+          final class Files: NSObject, WKURLSchemeHandler {
+            func webView(_ webView: WKWebView, start task: WKURLSchemeTask) {
+              guard let url = task.request.url,
+                    let file = Bundle.main.url(forResource: "index", withExtension: "html"),
+                    let data = try? Data(contentsOf: file) else {
+                task.didFailWithError(URLError(.fileDoesNotExist))
+                return
+              }
+              task.didReceive(URLResponse(url: url, mimeType: "text/html",
+                expectedContentLength: data.count, textEncodingName: "utf-8"))
+              task.didReceive(data)
+              task.didFinish()
+            }
+            func webView(_ webView: WKWebView, stop task: WKURLSchemeTask) {}
+          }
+
+          final class Game: UIViewController {
+            override func loadView() {
+              let config = WKWebViewConfiguration()
+              config.setURLSchemeHandler(Files(), forURLScheme: "stars")
+              config.allowsInlineMediaPlayback = true
+              config.mediaTypesRequiringUserActionForPlayback = []
+              let web = WKWebView(frame: .zero, configuration: config)
+              web.isOpaque = false
+              web.backgroundColor = .black
+              web.scrollView.isScrollEnabled = false
+              web.scrollView.contentInsetAdjustmentBehavior = .never
+              view = web
+              web.load(URLRequest(url: URL(string: "stars://game/index.html")!))
+            }
+            override var prefersStatusBarHidden: Bool { true }
+            override var prefersHomeIndicatorAutoHidden: Bool { true }
+          }
+
+          final class GameScene: UIResponder, UIWindowSceneDelegate {
+            var window: UIWindow?
+            func scene(_ scene: UIScene, willConnectTo session: UISceneSession,
+                       options: UIScene.ConnectionOptions) {
+              guard let windowScene = scene as? UIWindowScene else { return }
+              window = UIWindow(windowScene: windowScene)
+              window?.rootViewController = Game()
+              window?.makeKeyAndVisible()
+              UIApplication.shared.isIdleTimerDisabled = true
+            }
+          }
+
+          @main
+          final class App: UIResponder, UIApplicationDelegate {
+            func application(_ application: UIApplication,
+                             configurationForConnecting session: UISceneSession,
+                             options: UIScene.ConnectionOptions) -> UISceneConfiguration {
+              let config = UISceneConfiguration(name: nil, sessionRole: session.role)
+              config.delegateClass = GameScene.self
+              return config
+            }
+          }
+          END
+          cat > $APP/Info.plist <<'END'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>CFBundleExecutable</key><string>StarsDefence</string>
+            <key>CFBundleIdentifier</key><string>uk.co.shyyco.starsdefence</string>
+            <key>CFBundleName</key><string>Stars Defence</string>
+            <key>CFBundleDisplayName</key><string>Stars Defence</string>
+            <key>CFBundlePackageType</key><string>APPL</string>
+            <key>CFBundleShortVersionString</key><string>1.2</string>
+            <key>CFBundleVersion</key><string>3</string>
+            <key>CFBundleSupportedPlatforms</key><array><string>iPhoneOS</string></array>
+            <key>LSRequiresIPhoneOS</key><true/>
+            <key>MinimumOSVersion</key><string>15.0</string>
+            <key>UIDeviceFamily</key><array><integer>1</integer><integer>2</integer></array>
+            <key>UILaunchScreen</key><dict/>
+            <key>UIRequiresFullScreen</key><true/>
+            <key>UIStatusBarHidden</key><true/>
+            <key>UISupportedInterfaceOrientations</key><array>
+              <string>UIInterfaceOrientationLandscapeLeft</string>
+              <string>UIInterfaceOrientationLandscapeRight</string>
+            </array>
+            <key>UIApplicationSceneManifest</key><dict>
+              <key>UIApplicationSupportsMultipleScenes</key><false/>
+            </dict>
+            <key>CFBundleIcons</key><dict><key>CFBundlePrimaryIcon</key><dict>
+              <key>CFBundleIconFiles</key><array><string>AppIcon60x60</string></array>
+            </dict></dict>
+          </dict></plist>
+          END
+          xcrun -sdk iphoneos swiftc -parse-as-library -target arm64-apple-ios15.0 -O App.swift -o $APP/StarsDefence
+          zip -qr StarsDefence.ipa Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: StarsDefence-ipa
+          path: StarsDefence.ipa

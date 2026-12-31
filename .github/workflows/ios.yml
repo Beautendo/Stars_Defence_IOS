@@ -2,7 +2,7 @@ name: iOS app
 on: [workflow_dispatch]
 jobs:
   ipa:
-    runs-on: macos-latest
+    runs-on: macos-26-intel
     steps:
       - uses: actions/checkout@v4
       - name: Build StarsDefence.ipa
